@@ -316,6 +316,8 @@ export function createAppStore(db: DatabaseProvider) {
   const recommendationService = new RecommendationService(db);
   // 按需详情：采集只落索引，用户打开详情/播放时再拉播放地址
   const mediaDetailService = new MediaDetailService(db);
+  // 剧集加载请求序号：切季/切源时旧请求晚完成，不能再用它的结果覆盖最新请求。
+  let episodesLoadSeq = 0;
   const store = create<AppState>((set, get) => ({
     mediaList: [],
     mediaMeta: null,
@@ -426,26 +428,35 @@ export function createAppStore(db: DatabaseProvider) {
     },
 
     loadEpisodes: async (mediaId: number, season: number = 1, sourceId?: string) => {
+      // 切季时 PlayPage 会先用旧季号发一次、currentSeason 更新后再发一次；旧请求若晚完成，
+      // 会把新季的正确列表覆盖成空数组（实测：已缓存的季切过去列表必空，视频仍正常）。
+      // 用递增序号只允许最新一次请求写 store，过期结果直接丢弃。
+      const seq = ++episodesLoadSeq;
+      const isCurrent = () => seq === episodesLoadSeq;
       set({ episodesLoading: true });
       try {
         let episodes = await db.getEpisodesByMediaId(mediaId, season, sourceId);
+        if (!isCurrent()) return;
         if (episodes.length === 0) {
           // 索引采集模式下没有常驻剧集：首次打开时按需拉取（命中缓存则无网络请求）
           const result = await mediaDetailService.ensureDetail(mediaId, { sourceId });
+          if (!isCurrent()) return;
           if (result.ok) {
             episodes = await db.getEpisodesByMediaId(mediaId, season, result.sourceId || sourceId);
+            if (!isCurrent()) return;
             // 详情刚联网拉取时，把缓存的简介等文本回填到当前媒体对象
             if (!result.cached && get().currentMedia?.id === mediaId) {
               const fresh = await db.getMediaById(mediaId);
-              if (fresh) set({ currentMedia: fresh });
+              if (fresh && isCurrent()) set({ currentMedia: fresh });
             }
           } else {
             set({ error: result.error || '无法获取播放地址，请检查网络或换源' });
           }
         }
+        if (!isCurrent()) return;
         set({ episodes, episodesLoading: false });
       } catch (err: any) {
-        set({ error: err.message, episodesLoading: false });
+        if (isCurrent()) set({ error: err.message, episodesLoading: false });
       }
     },
 
