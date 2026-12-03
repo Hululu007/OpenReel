@@ -2,10 +2,13 @@ import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { ArrowLeft, Github, Scale, Monitor, Smartphone, Apple, FolderTree } from 'lucide-react';
+import { ArrowLeft, Github, Scale, Monitor, Smartphone, Apple, FolderTree, Globe } from 'lucide-react';
 import { useBackgroundStore } from '../themes/backgroundStore';
 
 const REPO_URL = 'https://github.com/roma007/OpenReel';
+/** 官网统一入口：产品介绍、隐私政策与各端安装包都在 OpenApp 官网。 */
+const SITE_URL = 'https://www.openapp.asia';
+const PRODUCT_URL = 'https://www.openapp.asia/products/openreel/';
 
 const platforms = [
   { icon: Monitor, name: '桌面端', detail: 'macOS · Windows' },
@@ -94,6 +97,23 @@ export default function AboutPage() {
           桌面端与移动端共用同一套业务逻辑，但各自独立存储数据：
           桌面端建立的片库不会自动同步到手机，如需在手机上观看请在手机端自行采集一次。
         </p>
+      </Card>
+
+      <Card className="p-6">
+        <h2 className="font-semibold mb-2">官方网站</h2>
+        <p className="text-sm text-muted-foreground leading-relaxed mb-3">
+          产品介绍、隐私政策与各端安装包都在 OpenApp 官网。
+        </p>
+        <a
+          href={PRODUCT_URL}
+          target="_blank"
+          rel="noreferrer noopener"
+          className="inline-flex items-center gap-2 text-sm hover:text-text transition-colors break-all"
+        >
+          <Globe className="size-4 shrink-0" />
+          {SITE_URL.replace(/^https?:\/\//, '')}
+        </a>
+        <p className="text-xs text-muted-foreground mt-2 break-all">{PRODUCT_URL}</p>
       </Card>
 
       <Card className="p-6">

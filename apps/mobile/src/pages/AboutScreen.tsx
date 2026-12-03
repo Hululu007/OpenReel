@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Linking, Image } from 'react-native';
-import { ArrowLeft, GitPullRequest, Scale, FolderTree, ShieldCheck, ChevronRight, FileText } from 'lucide-react-native';
+import { ArrowLeft, GitPullRequest, Scale, FolderTree, ShieldCheck, ChevronRight, FileText, Globe } from 'lucide-react-native';
 import { useThemeColors } from '../themes/useThemeColors';
 import { useThemeStore } from '../themes/store';
 import { useScaledFontSize } from '../themes/useScaledFontSize';
@@ -14,6 +14,9 @@ interface Props {
 }
 
 const REPO_URL = 'https://github.com/roma007/OpenReel';
+/** 官网统一入口：产品介绍、隐私政策与各端安装包都在 OpenApp 官网。 */
+const SITE_URL = 'https://www.openapp.asia';
+const PRODUCT_URL = 'https://www.openapp.asia/products/openreel/';
 
 const PRINCIPLES = [
   {
@@ -124,6 +127,24 @@ export default function AboutScreen({ navigation }: Props) {
           <Text style={styles.note}>
             桌面端与移动端共用同一套业务逻辑，但各自独立存储数据：
             桌面端建立的片库不会自动同步到手机，如需在手机上观看请在手机端自行采集一次。
+          </Text>
+        </View>
+
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>官方网站</Text>
+          <Text style={styles.note}>
+            产品介绍、隐私政策与各端安装包都在 OpenApp 官网。
+          </Text>
+          <TouchableOpacity
+            style={[styles.repoLink, { marginTop: 10 }]}
+            activeOpacity={0.7}
+            onPress={() => Linking.openURL(PRODUCT_URL)}
+          >
+            <Globe size={16} color={colors.text} />
+            <Text style={styles.repoText}>{SITE_URL.replace(/^https?:\/\//, '')}</Text>
+          </TouchableOpacity>
+          <Text style={[styles.note, { marginTop: 6 }]}>
+            {`${SITE_URL}/products/openreel/`}
           </Text>
         </View>
 

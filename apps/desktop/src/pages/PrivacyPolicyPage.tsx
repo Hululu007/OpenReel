@@ -59,7 +59,9 @@ export default function PrivacyPolicyPage() {
       </Card>
       <Card className="p-6 space-y-2">
         <h2 className="font-semibold">7. 联系我们</h2>
-        <p className="text-sm text-muted-foreground">可通过 GitHub 仓库 Issues 联系：https://github.com/roma007/OpenReel</p>
+        <p className="text-sm text-muted-foreground">
+          可访问官网隐私政策：https://www.openapp.asia/legal/privacy/openreel/ ，或发送邮件至 mengfeng007@hotmail.com。
+        </p>
       </Card>
       <div className="flex justify-center gap-2">
         {!hasAgreedPrivacy() && (

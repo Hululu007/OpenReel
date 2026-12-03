@@ -152,7 +152,8 @@ export default function PrivacyPolicyScreen({ navigation }: Props) {
           <View style={styles.card}>
             <Text style={styles.sectionTitle}>7. 联系我们</Text>
             <Text style={styles.para}>
-              如有隐私相关疑问，可通过 GitHub 仓库 Issues 联系我们：https://github.com/roma007/OpenReel
+              如有隐私相关疑问，可访问官网隐私政策：https://www.openapp.asia/legal/privacy/openreel/
+              ，或发送邮件至 mengfeng007@hotmail.com。
             </Text>
           </View>
 

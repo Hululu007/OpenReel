@@ -9,6 +9,9 @@ import { TVFocusable } from '../focus/TVFocusable';
 import { TV_LAYOUT, tv } from '../theme/tokens';
 
 const REPO_URL = 'https://github.com/roma007/OpenReel';
+/** 官网统一入口：产品介绍、隐私政策与各端安装包都在 OpenApp 官网。 */
+const SITE_URL = 'https://www.openapp.asia';
+const PRODUCT_URL = 'https://www.openapp.asia/products/openreel/';
 
 const PRINCIPLES: Array<{ title: string; desc: string }> = [
   { title: '片源自备', desc: '应用不内置、不分发任何内容资源。片源由使用者自行添加和管理。' },
@@ -28,6 +31,7 @@ export function AboutScreen() {
   // 卡片/行底遵循「卡片透明度」，与移动端 AboutScreen 一致（按钮不套，移动端按钮亦未套）
   const cardOpacity = useThemeStore((s) => s.cardOpacity);
   const [copyNote, setCopyNote] = React.useState<string | null>(null);
+  const [siteNote, setSiteNote] = React.useState<string | null>(null);
 
   return (
     <View style={[styles.container, { backgroundColor: 'transparent' }]}>
@@ -68,6 +72,48 @@ export function AboutScreen() {
           <Text style={[styles.para, { color: colors.textSecondary, fontSize: scale(17) }]}>
             桌面端、手机端与电视端共用同一套业务逻辑，但各自独立存储数据：任一端建立的片库不会自动同步到其它端，如需在电视端观看请在电视端自行采集一次。
           </Text>
+        </View>
+
+        <View style={[styles.card, { backgroundColor: hexToRgba(colors.surface, cardOpacity / 100), borderColor: colors.border }]}>
+          <Text style={[styles.cardTitle, { color: colors.foreground, fontSize: scale(20) }]}>官方网站</Text>
+          <Text style={[styles.para, { color: colors.textSecondary, fontSize: scale(17) }]}>
+            产品介绍、隐私政策与各端安装包都在 OpenApp 官网。
+          </Text>
+          <Text style={[styles.mono, { color: colors.foreground, fontSize: scale(16) }]}>{SITE_URL}</Text>
+          <View style={styles.btnRow}>
+            <TVFocusable
+              id="about-copy-site"
+              onPress={async () => {
+                try {
+                  await Clipboard.setString(SITE_URL);
+                  setSiteNote('官网地址已复制到剪贴板');
+                } catch (e) {
+                  setSiteNote(`复制失败：${e instanceof Error ? e.message : String(e)}`);
+                }
+              }}
+              style={[styles.btn, { backgroundColor: hexToRgba(colors.surfaceElevated, cardOpacity / 100) }]}
+              testID="tv-about-copy-site"
+            >
+              <View style={styles.btnInner}>
+                <Text style={{ color: colors.foreground, fontSize: scale(16), fontWeight: '600' }}>复制官网地址</Text>
+              </View>
+            </TVFocusable>
+            <TVFocusable
+              id="about-open-site"
+              onPress={() => {
+                Linking.openURL(PRODUCT_URL).catch(() => setSiteNote('电视上无法打开浏览器，请复制地址到电脑查看'));
+              }}
+              style={[styles.btn, { backgroundColor: hexToRgba(colors.surfaceElevated, cardOpacity / 100) }]}
+              testID="tv-about-open-site"
+            >
+              <View style={styles.btnInner}>
+                <Text style={{ color: colors.foreground, fontSize: scale(16), fontWeight: '600' }}>尝试打开官网</Text>
+              </View>
+            </TVFocusable>
+          </View>
+          {siteNote ? (
+            <Text style={[styles.para, { color: colors.mutedForeground, fontSize: scale(15) }]}>{siteNote}</Text>
+          ) : null}
         </View>
 
         <View style={[styles.card, { backgroundColor: hexToRgba(colors.surface, cardOpacity / 100), borderColor: colors.border }]}>
