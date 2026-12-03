@@ -35,8 +35,31 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const CACHE_DIR = process.env.AWARDS_CACHE || path.join(os.tmpdir(), 'openreel-awards-cache');
-const OUT_TS = path.join(ROOT, 'packages/core/src/awards/awardCatalog.generated.ts');
-const OUT_JSON = path.join(ROOT, 'packages/core/src/awards/award-catalog.json');
+
+/**
+ * 命令行参数（服务器定时任务用）：
+ *   --incremental   以现有 catalog 为基线，只探测新增年份/届次再合并
+ *   --base <path>   增量基线 JSON（默认与 --out 相同）
+ *   --out <path>    输出 JSON 路径（默认仓库内的 award-catalog.json）
+ *   --ts <path>     输出内置 TS 路径；--no-ts 跳过（服务器只产出 JSON）
+ *   --dry-run       只打印计划，不写文件
+ *   --update-base   生成成功后把同一份数据写回 --base（服务器定时任务用）
+ */
+const ARGS = process.argv.slice(2);
+function argValue(name) {
+  const i = ARGS.indexOf(name);
+  return i >= 0 ? ARGS[i + 1] : undefined;
+}
+const DEFAULT_JSON = path.join(ROOT, 'packages/core/src/awards/award-catalog.json');
+const DEFAULT_TS = path.join(ROOT, 'packages/core/src/awards/awardCatalog.generated.ts');
+const INCREMENTAL = ARGS.includes('--incremental');
+const DRY_RUN = ARGS.includes('--dry-run');
+const UPDATE_BASE = ARGS.includes('--update-base');
+const OUT_JSON = path.resolve(argValue('--out') || DEFAULT_JSON);
+const OUT_TS = ARGS.includes('--no-ts') ? null : path.resolve(argValue('--ts') || DEFAULT_TS);
+const BASE_PATH = INCREMENTAL
+  ? path.resolve(argValue('--base') || OUT_JSON)
+  : null;
 
 const UA =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1';
@@ -82,8 +105,8 @@ async function fetchJSON(url, file, { tries = 5, delayMs = 4000 } = {}) {
 }
 
 /** 抓 HTML（带缓存 + 同样的 403/429 退避）。 */
-async function fetchText(url, file, { tries = 5, delayMs = 1500 } = {}) {
-  if (fs.existsSync(file) && fs.statSync(file).size > 200) {
+async function fetchText(url, file, { tries = 5, delayMs = 1500, useCache = true } = {}) {
+  if (useCache && fs.existsSync(file) && fs.statSync(file).size > 200) {
     return fs.readFileSync(file, 'utf8');
   }
   for (let attempt = 0; attempt < tries; attempt++) {
@@ -176,12 +199,51 @@ async function fetchSubjectItem(id, { delayMs = 400 } = {}) {
   }
 }
 
-/** 豆瓣年度榜单页 id（新增年份时在此追加）。 */
+/** 豆瓣年度榜单页 id（历史基线；新年份由 discoverAnnualPages 自动发现）。 */
 const ANNUAL_PAGES = [
   { year: 2023, pageId: 22 },
   { year: 2024, pageId: 27 },
   { year: 2025, pageId: 33 },
 ];
+
+async function probeAnnualPageId(year) {
+  try {
+    // 年度页本身不含榜单数据，但 HTML 里有 _CONFIG.page.id（2025 年实测为 33）。
+    const html = await fetchText(
+      `https://movie.douban.com/annual/${year}/`,
+      path.join(CACHE_DIR, `annual_index_${year}.html`),
+      { tries: 2, delayMs: 1000 }
+    );
+    const m = html.match(/page:\s*\{\s*'id':\s*(\d+)/);
+    return m ? Number(m[1]) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 自动发现新年份的年度榜 pageId：从已知最大年份 +1 探测到今年，
+ * 页面 404（尚未发布）或解析不到 pageId 就跳过。
+ */
+async function discoverAnnualPages(base) {
+  const known = new Set(ANNUAL_PAGES.map((p) => p.year));
+  for (const list of base?.lists ?? []) {
+    if (list.awardId === 'douban-annual' && list.year) known.add(list.year);
+  }
+  const maxKnown = Math.max(...known);
+  const currentYear = new Date().getFullYear();
+  const found = [];
+  for (let year = maxKnown + 1; year <= currentYear; year++) {
+    const pageId = await probeAnnualPageId(year);
+    if (pageId) {
+      found.push({ year, pageId });
+      console.log(`[awards] 自动发现 ${year} 年度榜（pageId=${pageId}）`);
+    } else {
+      console.log(`[awards] ${year} 年度榜尚未发布，跳过`);
+    }
+  }
+  return found;
+}
 
 /** 年度榜单页里需要收录的榜单标题关键词（排除「最值得期待」「热搜」等非看片榜单）。 */
 const ANNUAL_KEEP = /评分最高|冷门佳片/;
@@ -507,9 +569,9 @@ async function buildOldAnnualLists() {
   return lists;
 }
 
-async function buildAnnualLists() {
+async function buildAnnualLists(pages = ANNUAL_PAGES) {
   const lists = [];
-  for (const { year, pageId } of ANNUAL_PAGES) {
+  for (const { year, pageId } of pages) {
     const pageFile = path.join(CACHE_DIR, `page_${year}.json`);
     const page = await fetchJSON(
       `https://movie.douban.com/j/neu/page/${pageId}/`,
@@ -583,7 +645,8 @@ async function buildAwardLists() {
 
 /** 颁奖礼逐届名单的年份窗口（与需求确认的「近 10 年」一致）。 */
 const AWARD_YEAR_FROM = 2016;
-const AWARD_YEAR_TO = 2026;
+/** 次年颁奖的页面会在当年年底上线，上限取明年，避免新一届被年份过滤掉。 */
+const AWARD_YEAR_TO = new Date().getFullYear() + 1;
 
 /**
  * 解析豆瓣奖项页 /awards/{slug}/{edition}/nominees。
@@ -648,29 +711,59 @@ function parseAwardEdition(html) {
   };
 }
 
-/** 从豆瓣奖项页抓 2016–2026 各届获奖名单（影片年份由 subject 详情补全）。 */
-async function buildAwardEditionLists() {
+/**
+ * 从豆瓣奖项页抓获奖名单（影片年份由 subject 详情补全）。
+ *
+ * 增量模式：从基线里该奖项的最大届次 +1 开始向上探测（最多 4 届），
+ * 连续 2 届 404/空页就认为下一届尚未发布并停止，避免每天全量重抓。
+ */
+async function buildAwardEditionLists(base = null) {
   const lists = [];
   for (const def of AWARD_EDITIONS) {
     const award = AWARDS.find((a) => a.id === def.awardId);
     if (!award) continue;
-    for (let edition = def.latestEdition; edition >= def.earliestEdition; edition--) {
+
+    const editions = [];
+    if (INCREMENTAL) {
+      let maxEdition = 0;
+      for (const list of base?.lists ?? []) {
+        if (list.awardId !== def.awardId || !list.edition) continue;
+        const m = String(list.edition).match(/(\d+)/);
+        if (m) maxEdition = Math.max(maxEdition, Number(m[1]));
+      }
+      const from = (maxEdition || def.latestEdition) + 1;
+      for (let edition = from; edition <= from + 3; edition++) editions.push(edition);
+    } else {
+      for (let edition = def.latestEdition; edition >= def.earliestEdition; edition--) {
+        editions.push(edition);
+      }
+    }
+
+    let failures = 0;
+    for (const edition of editions) {
       const file = path.join(CACHE_DIR, `award_${def.slug}_${edition}.html`);
       let html;
       try {
         html = await fetchText(
           `https://movie.douban.com/awards/${def.slug}/${edition}/nominees`,
-          file
+          file,
+          { tries: INCREMENTAL ? 1 : 5, useCache: !INCREMENTAL }
         );
       } catch {
         console.log(`[awards] 跳过 ${award.name} 第${edition}届（页面不可用）`);
+        if (INCREMENTAL && ++failures >= 2) break;
         continue;
       }
       const parsed = parseAwardEdition(html);
       if (!parsed.year || parsed.year < AWARD_YEAR_FROM || parsed.year > AWARD_YEAR_TO) {
+        if (INCREMENTAL && ++failures >= 2) break;
         continue;
       }
-      if (parsed.entries.length === 0) continue;
+      if (parsed.entries.length === 0) {
+        if (INCREMENTAL && ++failures >= 2) break;
+        continue;
+      }
+      failures = 0;
 
       const items = [];
       for (const entry of parsed.entries) {
@@ -713,28 +806,117 @@ export const AWARD_CATALOG: AwardCatalog = ${JSON.stringify(catalog, null, 2)};
 `;
 }
 
+function pad2(n) {
+  return String(n).padStart(2, '0');
+}
+
+/**
+ * 版本号：YYYY.MM.DD-HHmm（北京时间）。
+ *
+ * 固定 +8 而不是读宿主机时区：服务器容器默认 UTC，直接用本地时间会写成 UTC 日期，
+ * 跨天时版本号日期会早一天，看起来与用户认知不符。
+ */
+function formatVersion(date = new Date()) {
+  const bj = new Date(date.getTime() + 8 * 3600 * 1000);
+  return `${bj.getUTCFullYear()}.${pad2(bj.getUTCMonth() + 1)}.${pad2(bj.getUTCDate())}-${pad2(bj.getUTCHours())}${pad2(bj.getUTCMinutes())}`;
+}
+
+function loadBase() {
+  if (!BASE_PATH) return null;
+  try {
+    const data = JSON.parse(fs.readFileSync(BASE_PATH, 'utf8'));
+    if (!data || !Array.isArray(data.awards) || !Array.isArray(data.lists)) return null;
+    console.log(
+      `[awards] 增量基线：${BASE_PATH}（${data.lists.length} 个榜单，version=${data.version}）`
+    );
+    return data;
+  } catch (err) {
+    console.log(`[awards] 基线不可用（${err.message}），按全量处理`);
+    return null;
+  }
+}
+
+function mergeLists(base, fresh) {
+  const map = new Map();
+  for (const list of base?.lists ?? []) map.set(list.id, list);
+  for (const list of fresh) map.set(list.id, list);
+  return [...map.values()];
+}
+
+function countItems(lists) {
+  return lists.reduce((n, l) => n + (Array.isArray(l.items) ? l.items.length : 0), 0);
+}
+
+/** 断崖保护：榜单数或条目数骤降时拒绝覆盖线上数据。 */
+function assertNotBroken(catalog, base) {
+  if (!base) return;
+  const baseLists = base.lists.length;
+  const baseItems = countItems(base.lists);
+  const lists = catalog.lists.length;
+  const items = countItems(catalog.lists);
+  if (lists < Math.floor(baseLists * 0.8) || items < Math.floor(baseItems * 0.8)) {
+    throw new Error(
+      `数据量异常下降：榜单 ${baseLists}→${lists}，条目 ${baseItems}→${items}，已拒绝覆盖`
+    );
+  }
+}
+
+function writeJsonAtomic(file, data) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
+  fs.renameSync(tmp, file);
+}
+
 async function main() {
   fs.mkdirSync(CACHE_DIR, { recursive: true });
+  console.log(`[awards] 模式：${INCREMENTAL ? '增量' : '全量'}${DRY_RUN ? '（dry-run）' : ''}`);
   console.log(`[awards] 缓存目录：${CACHE_DIR}`);
-  const annualLists = await buildAnnualLists();
-  const oldAnnualLists = await buildOldAnnualLists();
-  const awardLists = await buildAwardLists();
-  const awardEditionLists = await buildAwardEditionLists();
+
+  const base = loadBase();
+  const newAnnualPages = await discoverAnnualPages(base);
+  const annualPages = INCREMENTAL ? newAnnualPages : [...ANNUAL_PAGES, ...newAnnualPages];
+
+  const annualLists = await buildAnnualLists(annualPages);
+  const oldAnnualLists = INCREMENTAL ? [] : await buildOldAnnualLists();
+  const awardLists = INCREMENTAL ? [] : await buildAwardLists();
+  const awardEditionLists = await buildAwardEditionLists(base);
+
+  const fresh = [...awardLists, ...awardEditionLists, ...annualLists, ...oldAnnualLists];
   const catalog = {
-    version: new Date().toISOString().slice(0, 10),
+    version: formatVersion(),
     updatedAt: new Date().toISOString(),
     awards: AWARDS,
-    lists: [...awardLists, ...awardEditionLists, ...annualLists, ...oldAnnualLists],
+    lists: mergeLists(base, fresh),
   };
-  fs.mkdirSync(path.dirname(OUT_TS), { recursive: true });
-  fs.writeFileSync(OUT_TS, toTs(catalog));
-  fs.writeFileSync(OUT_JSON, JSON.stringify(catalog, null, 2));
-  const items = catalog.lists.reduce((n, l) => n + l.items.length, 0);
+  assertNotBroken(catalog, base);
+
+  const items = countItems(catalog.lists);
   console.log(
-    `[awards] 生成完成：${catalog.awards.length} 个奖项、${catalog.lists.length} 个榜单、${items} 条条目`
+    `[awards] 生成完成：${catalog.awards.length} 个奖项、${catalog.lists.length} 个榜单、${items} 条条目` +
+      (fresh.length ? `（本次新增/更新 ${fresh.length} 个）` : '（无新增）')
   );
-  console.log(`[awards] ${path.relative(ROOT, OUT_TS)}`);
-  console.log(`[awards] ${path.relative(ROOT, OUT_JSON)}`);
+
+  if (DRY_RUN) {
+    console.log('[awards] dry-run：未写入任何文件');
+    return;
+  }
+
+  writeJsonAtomic(OUT_JSON, catalog);
+  console.log(`[awards] 已写入 ${OUT_JSON}`);
+
+  if (OUT_TS) {
+    fs.mkdirSync(path.dirname(OUT_TS), { recursive: true });
+    const tmp = `${OUT_TS}.tmp-${process.pid}`;
+    fs.writeFileSync(tmp, toTs(catalog));
+    fs.renameSync(tmp, OUT_TS);
+    console.log(`[awards] 已写入 ${OUT_TS}`);
+  }
+
+  if (UPDATE_BASE && BASE_PATH && path.resolve(BASE_PATH) !== path.resolve(OUT_JSON)) {
+    writeJsonAtomic(BASE_PATH, catalog);
+    console.log(`[awards] 已更新基线 ${BASE_PATH}`);
+  }
 }
 
 export {

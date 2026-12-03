@@ -21,7 +21,13 @@ import type {
 } from '../awards/types';
 
 const CACHE_KEY = 'awards.catalog.v1';
+/**
+ * 榜单包远程地址。
+ * 首选项目自己的服务器（每天增量生成，见 scripts/gen-awards.mjs --incremental）；
+ * GitHub 两个镜像降为兜底，服务器故障时客户端仍能读到最后一份可用包。
+ */
 const REMOTE_URLS = [
+  'https://openreel.openapp.asia/awards/award-catalog.json',
   'https://cdn.jsdelivr.net/gh/roma007/openreel@master/packages/core/src/awards/award-catalog.json',
   'https://raw.githubusercontent.com/roma007/openreel/master/packages/core/src/awards/award-catalog.json',
 ];

@@ -61,7 +61,12 @@ const PAGE_SIZE = 20;
  * 官网在安卓端会返回被截断的 HTML（实测 94,257 字符、结尾停在半个 <li>），
  * 所以客户端优先读镜像小文件，直连官网只作为兜底。
  */
+/**
+ * 镜像地址：首选项目服务器（每小时由 systemd 定时抓取），
+ * GitHub live-data 分支降为兜底。
+ */
 const MIRROR_URLS = [
+  'https://openreel.openapp.asia/live/hongguo/',
   'https://raw.githubusercontent.com/roma007/openreel/live-data/packages/core/src/awards/live/hongguo/',
   'https://cdn.jsdelivr.net/gh/roma007/openreel@live-data/packages/core/src/awards/live/hongguo/',
 ];

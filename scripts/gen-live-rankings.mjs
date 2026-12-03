@@ -18,7 +18,13 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
-const OUT_DIR = path.join(ROOT, 'packages/core/src/awards/live/hongguo');
+/** --out <dir>：服务器定时任务把镜像写到站点目录；默认写回仓库内置路径。 */
+const DEFAULT_OUT_DIR = path.join(ROOT, 'packages/core/src/awards/live/hongguo');
+const CLI_ARGS = process.argv.slice(2);
+const OUT_ARG_INDEX = CLI_ARGS.indexOf('--out');
+const OUT_DIR = path.resolve(
+  OUT_ARG_INDEX >= 0 && CLI_ARGS[OUT_ARG_INDEX + 1] ? CLI_ARGS[OUT_ARG_INDEX + 1] : DEFAULT_OUT_DIR
+);
 
 const BASE_URL = 'https://hongguoduanju.com';
 const MAX_PAGES = 5;
