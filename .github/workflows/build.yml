@@ -466,3 +466,32 @@ jobs:
           body: "See the assets below to download and install."
           draft: false
           prerelease: false
+
+  # 发版产物直传自有服务器（openreel.openapp.asia），供 App 内在线升级使用。
+  # 走 HTTPS + Bearer token，不依赖公网 22 / 安全组；需要仓库 Secret：
+  #   OPENREEL_UPLOAD_TOKEN = 服务器 /srv/openreel/upload.env 里的值
+  publish-updates:
+    name: Publish to openreel.openapp.asia
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, build-android, build-mobile-android, build-tv-android, build-tv-launcher-android, create-release]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Publish installers and updater manifests
+        env:
+          OPENREEL_UPLOAD_TOKEN: ${{ secrets.OPENREEL_UPLOAD_TOKEN }}
+          VERSION: ${{ github.ref_name }}
+        run: node scripts/publish-updates.mjs

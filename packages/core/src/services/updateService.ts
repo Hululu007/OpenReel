@@ -1,9 +1,13 @@
 import { getHttpClient } from '../utils/httpClient';
 
 /**
- * GitHub Releases 在线升级检查服务（移动端 Android / TV 共用）。
+ * 在线升级检查服务（移动端 Android / TV 共用）。
  *
- * 数据源：https://api.github.com/repos/roma007/openreel/releases/latest
+ * 数据源优先级：
+ * 1. 自有服务器 `https://openreel.openapp.asia/updates/mobile.json`
+ *    （GitHub Actions 发版时直传，国内访问稳定）；
+ * 2. GitHub Releases API 兜底。
+ *
  * - 当前版本号由调用端提供（RN 侧 Constants.expoConfig.version）。
  * - APK 资产匹配前缀区分端：
  *   - 移动端：`app-release-v`（build.gradle 铁律命名）
@@ -11,6 +15,7 @@ import { getHttpClient } from '../utils/httpClient';
  */
 
 export const GITHUB_REPO = 'roma007/openreel';
+export const SERVER_MANIFEST_URL = 'https://openreel.openapp.asia/updates/mobile.json';
 
 export interface LatestRelease {
   /** 形如 1.0.192（已去掉 v 前缀） */
@@ -37,8 +42,41 @@ interface GithubReleaseResponse {
   }>;
 }
 
-/** 拉取 GitHub 最新 Release 信息 */
-export async function fetchLatestRelease(): Promise<LatestRelease> {
+interface ServerManifest {
+  version?: string;
+  notes?: string;
+  assets?: Array<{ name?: string; downloadUrl?: string; size?: number }>;
+}
+
+/** 读自有服务器的升级清单；格式非法或网络失败时返回 null。 */
+async function fetchServerLatestRelease(): Promise<LatestRelease | null> {
+  try {
+    const res = await getHttpClient().get(SERVER_MANIFEST_URL, {
+      mode: 'cors',
+      timeout: 15000,
+    });
+    const data = res.data as ServerManifest;
+    if (!data || typeof data.version !== 'string' || !data.version) return null;
+    const assets = (Array.isArray(data.assets) ? data.assets : [])
+      .filter((a) => a && typeof a.name === 'string' && typeof a.downloadUrl === 'string')
+      .map((a) => ({
+        name: a.name as string,
+        downloadUrl: a.downloadUrl as string,
+        size: typeof a.size === 'number' ? a.size : 0,
+      }));
+    if (assets.length === 0) return null;
+    return {
+      version: data.version.replace(/^v/i, ''),
+      notes: typeof data.notes === 'string' ? data.notes : '',
+      assets,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** 拉取 GitHub 最新 Release 信息（兜底） */
+async function fetchGithubLatestRelease(): Promise<LatestRelease> {
   const url = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
   const res = await getHttpClient().get(url, {
     mode: 'cors',
@@ -59,6 +97,13 @@ export async function fetchLatestRelease(): Promise<LatestRelease> {
         size: typeof a.size === 'number' ? a.size : 0,
       })),
   };
+}
+
+/** 拉取最新版本信息：自有服务器优先，失败回退 GitHub Release。 */
+export async function fetchLatestRelease(): Promise<LatestRelease> {
+  const server = await fetchServerLatestRelease();
+  if (server) return server;
+  return fetchGithubLatestRelease();
 }
 
 /**
